@@ -1,0 +1,8 @@
+# Khong commit file cau hinh co mat khau that
+db.cnf
+
+# Khong commit file build / binary / dll
+build/
+*.exe
+*.o
+*.dll

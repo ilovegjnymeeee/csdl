@@ -1,0 +1,8 @@
+# Sao chep file nay thanh db.cnf va dien mat khau MySQL tren may cua ban.
+# KHONG nop file db.cnf co mat khau that va KHONG commit len Git!
+[client]
+host=127.0.0.1
+port=3306
+user=root
+password=MAT_KHAU_CUA_BAN
+database=university_large
