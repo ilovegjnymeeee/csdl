@@ -1,125 +1,94 @@
-# BTL Cơ sở dữ liệu (EE4253) — Thời khóa biểu cá nhân & Cảnh báo trùng lịch
+# BTL EE4253 — Sắp xếp Thời khóa biểu & Xử lý Trùng lịch
 
-Đề tài thực hiện theo **Đề 08** (`EE4253_BTL_15_de_student.md`), bám sát toàn bộ slide môn học (ERD/Relational, SQL, JOIN/View/CTE đệ quy, Ranking/Windowing, Stored Function/Procedure/Trigger, Transaction/Roles, Indexing, Database Application Development — MySQL với C) và sử dụng **University DB Student Kit v1.2** (`DDL.sql` + `largeRelationsInsertFile.sql`).
+Dự án C11 + MySQL 8.4 (nền `university_large`), tập trung **đúng 2 bài toán: sắp xếp thời khóa biểu (TKB) cá nhân và phát hiện/chặn trùng lịch**, chia gọn thành **8 nhiệm vụ truy vấn (`Q01`–`Q08`)**.
 
-## 1. Cấu trúc thư mục
+Tra cứu cú pháp SQL & MySQL C API: [CHEATSHEET.md](CHEATSHEET.md).  
+Khung thuật toán gợi ý từng nhiệm vụ `Q01`–`Q08`: [ALGORITHM.md](ALGORITHM.md).
+
+---
+
+## 1. Cây thư mục source (đã tạo sẵn file rỗng)
 
 ```text
 csdl/
-├─ README.md
-├─ db.cnf.example                 # Cấu hình mẫu (KHÔNG chứa mật khẩu thật)
-├─ .gitignore                     # Chặn db.cnf, build/, *.exe, *.dll
-├─ build.ps1                      # Build 1 lệnh trên Windows (MinGW GCC + MySQL 8.4)
-├─ Makefile                       # Build trên Linux / WSL (mysql_config)
+├─ README.md                            # Tài liệu này
+├─ CHEATSHEET.md                        # Cú pháp nhanh cho 8 nhiệm vụ TKB & trùng lịch
+├─ db.cnf                               # Cấu hình cục bộ (KHÔNG nộp / KHÔNG commit)
 ├─ sql/
-│  ├─ 01_create_database.sql      # Tạo (nếu chưa có) & USE university_large
-│  ├─ 02_DDL.sql                  # Bản sao NGUYÊN VĂN DDL.sql từ University Kit v1.2
-│  ├─ 03_largeRelationsInsertFile.sql # Bản sao NGUYÊN VĂN dữ liệu gốc (30.000 takes)
-│  ├─ 04_extra_schema.sql         # Bảng mở rộng, Index, Function, View, CTE đệ quy, Trigger, Procedure
-│  ├─ 05_extra_data.sql           # Dữ liệu kiểm thử mẫu (idempotent, dùng ID thật)
-│  ├─ 06_test.sql                 # Kịch bản kiểm thử đầy đủ (core + mở rộng + EXPLAIN + rollback)
-│  ├─ 07_roles_and_users.sql      # Phân quyền Roles theo slide 08 (không chứa mật khẩu thật)
-│  └─ 90_reset.sql                # Reset sạch dữ liệu bảng mở rộng
-├─ include/                       # Header C (db, timetable, conflict, plan, prereq, reports)
-├─ src/                           # Mã nguồn C11 dùng MySQL C API (libmysql + prepared statement)
-└─ docs/
-   ├─ requirements.md             # Đặc tả yêu cầu (M1)
-   ├─ schema.md                   # Thiết kế schema, ràng buộc & chuẩn hóa (M3/M6)
-   ├─ transaction.md              # Thiết kế Transaction & ROLLBACK (M5)
-   ├─ index_review.md             # Phân tích Index & EXPLAIN (M4)
-   ├─ tests.md                    # Kịch bản kiểm thử (M8/M9)
-   └─ progress.md                 # Bảng tiến độ M0–M9
+│  ├─ 01_create_database.sql            # USE university_large (hoặc tạo nếu chưa có)
+│  ├─ 02_DDL.sql                        # Copy nguyên văn DDL.sql từ university.zip
+│  ├─ 03_largeRelationsInsertFile.sql   # Copy nguyên văn largeRelationsInsertFile.sql
+│  ├─ 04_extra_schema.sql               # Tạo bảng schedule_plan (+ index nếu cần)
+│  ├─ 05_extra_data.sql                 # Seed dữ liệu test (ID thật, có ca trùng C↔H)
+│  └─ 06_test.sql                       # Truy vấn test SV 123/13 takes + Q01..Q08
+├─ include/
+│  ├─ db.h                              # Kết nối db.cnf, validate input, helper lỗi
+│  ├─ timetable.h                       # Khai báo Q01, Q02, Q03
+│  ├─ conflict.h                        # Khai báo Q04, Q05
+│  └─ plan.h                            # Khai báo Q06, Q07, Q08
+├─ src/
+│  ├─ main.c                            # Menu console & điều phối gọi hàm
+│  ├─ db.c                              # Cài đặt kết nối db.cnf & input/validate
+│  ├─ timetable.c                       # Cài đặt Q01, Q02, Q03
+│  ├─ conflict.c                        # Cài đặt Q04, Q05
+│  └─ plan.c                            # Cài đặt Q06, Q07, Q08
+└─ evidence/
+   ├─ team/                             # Minh chứng chung của nhóm
+   └─ members/                          # Minh chứng từng MSSV (tạo thêm thư mục con)
 ```
 
-## 2. Phát hiện quan trọng trên bộ dữ liệu gốc `university_large`
+> Khi đóng gói nộp bài (`EE4253_BTL_NhomXX.zip`), copy bổ sung các tệp hành chính từ `student_release/04_Submission_Kit/` và `02_Sample_Code/` (`README.txt`, `REPORT.docx`, `slides.pptx` ≤ 4 slide, `team.json`, `member_work.csv`, `test_matrix.csv`, `db.cnf.example`, `Build-Windows.ps1`, `Run-Windows.ps1`), **xóa `db.cnf` và `build/`**, rồi chạy `Validate-Submission.ps1`.
 
-Qua phân tích dữ liệu thật của `largeRelationsInsertFile.sql` (2.000 SV, 200 môn, 100 section, 30.000 `takes`, 100 `prereq`):
+---
 
-1. **Chồng giờ khác mã `time_slot_id`**: `C` (Thứ 2/4/6, `11:00–11:50`) và `H` (Thứ 4, `10:00–12:30`) bị chồng giờ sáng Thứ 4 (`11:00–11:50`).
-   - Có **407** sinh viên-kỳ trùng cùng `time_slot_id` và **83** sinh viên-kỳ chồng giờ ẩn `C ↔ H` ngay trong `takes`! (VD: SV `46260` kỳ `Fall 2009`).
-2. **Trùng lịch giảng viên**: GV `99052` kỳ `Spring 2008` dạy cả `237-1` (slot `D`, `Power 717`) và `158-2` (slot `D`, `Taylor 812`).
-3. **Chu trình trong bảng `prereq`**: Tồn tại 2 chu trình thật (`852 ↔ 133` và `864 ↔ 634`). Nếu dùng `WITH RECURSIVE` ngây thơ như slide 05 sẽ gặp lỗi `3636` (vượt `cte_max_recursion_depth`). Project đã xử lý bằng kiểm tra `path` trong `v_prereq_closure` và thêm view `v_prereq_cycles`.
-4. **Thiếu định nghĩa `time_slot_id`**: Bảng `time_slot` chỉ có `A..H` (51/100 section); **49/100 section** tham chiếu `I..P` chưa có trong `time_slot`. Project giữ nguyên dữ liệu gốc, dùng `LEFT JOIN` và báo cáo rõ mục `MISSING_TIME_SLOT`.
-5. **Quá tải phòng học**: Cả 100 section đều có sĩ số vượt sức chứa phòng (`OVERLOADED`). Không sửa dữ liệu nguồn.
+## 2. 8 nhiệm vụ truy vấn (`Q01`–`Q08`)
 
-## 3. Sử dụng CSDL `university_large` (đã có sẵn hoặc nạp mới)
+**Bảng sử dụng:**
+- **Core (không sửa):** `student`, `course`, `section`, `time_slot`, `takes`.
+- **Mở rộng (`sql/04_extra_schema.sql`):** `schedule_plan(student_id, course_id, sec_id, semester, year, status, note)` — PK 5 cột, FK về `student` và `section`.
 
-Nếu máy đã có sẵn **`university_large`** (từ `University_DB_Student_Kit_v1.2`), bạn **chỉ cần chạy phần mở rộng** (không cần chạy lại `02` và `03` để tránh ghi đè dữ liệu gốc):
+| Mã | Phụ trách | Nhiệm vụ truy vấn | SQL chính | Hàm C gợi ý | File | Ca thử (`Txx`) |
+|---|---|---|---|---|---|---|
+| **Q01** | **TV1** | **Tìm lớp học phần mở** theo học kỳ/năm (+ lọc mã môn/tên môn) để chọn xếp TKB | `SELECT` + `JOIN course` + `LEFT JOIN time_slot` | `tt_search_sections()` | `src/timetable.c` | `T01`, `T02` |
+| **Q02** | **TV1** | **Xem TKB cá nhân** (`takes` + `schedule_plan`) sắp xếp theo thứ & giờ học | `UNION ALL` + `JOIN` + `ORDER BY FIELD(day,...), start_hr, start_min` | `tt_show_student_timetable()` | `src/timetable.c` | `T03`, `T04` |
+| **Q03** | **TV2** | **Sắp xếp & hiển thị lưới TKB tuần** (Thứ 2 → Thứ 6 theo khung giờ, đánh dấu buổi trùng) | Tái dùng truy vấn Q02, gom vào mảng lưới `grid[gio][thu]` trong C | `tt_show_weekly_grid()` | `src/timetable.c` | `T05`, `T06` |
+| **Q04** | **TV2** | **Kiểm tra trùng lịch trước khi thêm 1 lớp mới** cho sinh viên (cùng `time_slot_id` hoặc chồng giờ `C↔H`) | `JOIN time_slot` với điều kiện `t1.day = t2.day AND s1 < e2 AND s2 < e1` | `cf_check_new_section()` | `src/conflict.c` | `T07`, `T08` |
+| **Q05** | **TV3** | **Liệt kê mọi cặp lớp bị trùng lịch** trong kỳ của sinh viên (gồm cả `takes` và `schedule_plan`) | Self-join tập lớp `(takes ∪ schedule_plan)` với điều kiện khử cặp lặp | `cf_list_student_conflicts()` | `src/conflict.c` | `T09`, `T10` |
+| **Q06** | **TV3** | **CRUD kế hoạch TKB (`schedule_plan`)**: thêm / đổi trạng thái hoặc ghi chú / bỏ lớp | `INSERT`, `UPDATE`, `DELETE` bằng Prepared Statement | `pl_add()`, `pl_update()`, `pl_remove()` | `src/plan.c` | `T11`, `T12` |
+| **Q07** | **TV4** | **Đối chiếu kế hoạch với `takes` & thống kê tải học theo ngày** | `LEFT JOIN`/`UNION` + `GROUP BY day` (`COUNT`, `SUM(credits)`) | `pl_compare_with_takes()`, `pl_stats_by_day()` | `src/plan.c` | `T13`, `T14` |
+| **Q08** | **TV4** | **Xác nhận xếp TKB vào `takes` (Transaction)** — chặn tuyệt đối nếu còn trùng lịch | `START TRANSACTION` → `FOR UPDATE` → check Q05 = 0 → `INSERT takes` → `UPDATE schedule_plan` → `COMMIT` / `ROLLBACK` | `pl_confirm_schedule()` | `src/plan.c` | `T15`, `T16` |
 
-```sql
-SOURCE E:/Documents/csdl/sql/04_extra_schema.sql;
-SOURCE E:/Documents/csdl/sql/05_extra_data.sql;
-SOURCE E:/Documents/csdl/sql/06_test.sql;
-```
+### Phân công chi tiết cho nhóm 4 thành viên (Đề 08)
 
-Nếu khôi phục trên máy mới chưa có `university_large`, chạy đủ từ `01 → 06`:
+Mỗi thành viên sở hữu **2 truy vấn chính** (SQL + hàm C + ca kiểm thử + minh chứng trong `evidence/members/<MSSV>/` + khai báo trong `member_work.csv`) và 1 phần đầu mối chung (cả nhóm đều phải hiểu luồng chung khi vấn đáp):
 
-```sql
-SOURCE E:/Documents/csdl/sql/01_create_database.sql;
-SOURCE E:/Documents/csdl/sql/02_DDL.sql;
-SOURCE E:/Documents/csdl/sql/03_largeRelationsInsertFile.sql;
-SOURCE E:/Documents/csdl/sql/04_extra_schema.sql;
-SOURCE E:/Documents/csdl/sql/05_extra_data.sql;
-SOURCE E:/Documents/csdl/sql/06_test.sql;
-```
+| Thành viên | 2 truy vấn chính | Đầu mối phần việc chung | Minh chứng (`evidence/members/<MSSV>/`) |
+|---|---|---|---|
+| **TV1** | `Q01` + `Q02` | Hạ tầng C (`db.h/c`, `main.c`) & Schema (`01_create_database.sql`, `04_extra_schema.sql`) | `Q01_T01`, `Q01_T02`, `Q02_T03`, `Q02_T04` |
+| **TV2** | `Q03` + `Q04` | Dữ liệu test (`05_extra_data.sql`), script build/run & tổng hợp `test_matrix.csv` | `Q03_T05`, `Q03_T06`, `Q04_T07`, `Q04_T08` |
+| **TV3** | `Q05` + `Q06` | Tổng hợp `06_test.sql` & biên tập `REPORT.docx` | `Q05_T09`, `Q05_T10`, `Q06_T11`, `Q06_T12` |
+| **TV4** | `Q07` + `Q08` | Hồ sơ nộp (`README.txt`, `team.json`, `member_work.csv`, `slides.pptx` ≤ 4 slide) & chạy `Validate-Submission.ps1` | `Q07_T13`, `Q07_T14`, `Q08_T15` (`ROLLBACK`), `Q08_T16` (`COMMIT`) |
 
-> Lưu ý: Tệp `02_DDL.sql` và `03_largeRelationsInsertFile.sql` là bản sao nguyên văn từ `University_DB_Student_Kit_v1.2/university.zip`. Không chạy lại `03_largeRelationsInsertFile.sql` trên CSDL đã chỉnh sửa dữ liệu.
+> **Lưu ý phối hợp phụ thuộc:** TV2 hoàn thành sớm `Q04` (`cf_check_new_section`) để TV3 gọi trong `Q06` (`pl_add`); TV3 hoàn thành sớm `Q05` (`cf_list_student_conflicts`) để TV4 gọi trong `Q08` (`pl_confirm_schedule`). Khi đóng gói nộp bài, dùng schema riêng `university_btl_nhomXX` theo quy cách môn học.
 
-Kiểm tra nhanh dữ liệu gốc (theo quy định môn học):
-- `student WHERE ID = '123'` → `123 | Wingb | Civil Eng. | 86`
-- `COUNT(*) FROM takes WHERE ID = '123'` → **`13`**
+---
 
-## 4. Cấu hình kết nối (`db.cnf`)
+## 3. Thứ tự code & kiểm tra nhanh
 
-```powershell
-Copy-Item db.cnf.example db.cnf
-# Mo db.cnf va thay MAT_KHAU_CUA_BAN bang mat khau MySQL tren may cua ban
-```
-
-> **Bảo mật:** Không nộp `db.cnf` chứa mật khẩu thật và không commit lên Git.
-
-## 5. Biên dịch & Chạy chương trình C
-
-### Windows (PowerShell + MinGW-w64 GCC + MySQL 8.4.11)
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-.\build\tkb_cli.exe db.cnf
-```
-
-Nếu MySQL cài ở thư mục khác:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -MySqlDir "C:\Program Files\MySQL\MySQL Server 8.4"
-```
-
-### Linux / WSL
-
-```bash
-sudo apt install build-essential default-libmysqlclient-dev
-make
-./build/tkb_cli db.cnf
-```
-
-## 6. Kịch bản Demo nhanh (khi thuyết trình/bảo vệ)
-
-| Mục menu | Input demo | Kết quả kỳ vọng |
-|---|---|---|
-| `1` | SV `123` | `Wingb` (`Civil Eng.`), **13** bản ghi `takes` |
-| `2` & `3` | SV `123`, `Fall`, `2009` | TKB hợp nhất & lưới Thứ 2–6; thấy `105-1` (slot `C`) xung đột với `304-1` (slot `H`) sáng Thứ 4! |
-| `7` | (không nhập) | Cặp `C`–`H` chồng giờ sáng Thứ 4 (`11:00–11:50` vs `10:00–12:30`) |
-| `8` | SV `46260`, `Fall`, `2009` | Phát hiện cả `SAME_SLOT` (`105-1` vs `242-1`) và `TIME_OVERLAP` (`C` vs `H` với `304-1`) |
-| `11` | (không nhập) | Phát hiện GV `99052` dạy trùng slot `D` kỳ `Spring 2008` |
-| `17` | SV `123`, `Fall`, `2009` | **`ROLLBACK`** do có xung đột lịch & thiếu tiên quyết (`242` cần `304, 594`) |
-| `17` | SV `123`, `Spring`, `2010` | **`COMMIT`** thành công (`679-1` slot `D` không trùng `493-1` slot `H`) |
-| `19` | SV `123` | Xem log tự động từ Trigger (`ADD`, `CONFLICT_DETECTED`, `CONFIRM`, ...) |
-| `21` & `23` | Môn `591` / toàn bảng | Tiên quyết đa bậc bằng CTE đệ quy + phát hiện chu trình `852↔133`, `864↔634` |
-| `26` | `2008` – `2010` | Ranking & Windowing (`DENSE_RANK() OVER`, `SUM() OVER`) |
-| `28` | (không nhập) | `EXPLAIN` xác nhận dùng `idx_takes_id_sy` & `idx_section_sy_slot` |
-
-Reset dữ liệu bảng mở rộng trước mỗi lần demo:
-```sql
-SOURCE E:/Documents/csdl/sql/90_reset.sql;
-SOURCE E:/Documents/csdl/sql/05_extra_data.sql;
-```
-
-> **Lưu ý khi clone repo:** Tệp dữ liệu mẫu `sql/03_largeRelationsInsertFile.sql` chưa được đưa lên kho mã nguồn công khai. Hãy chép tệp `largeRelationsInsertFile.sql` từ University DB Student Kit v1.2 vào đúng đường dẫn này trước khi khởi tạo cơ sở dữ liệu.
+1. **SQL trước:** Copy nguyên văn `DDL.sql` → `sql/02_DDL.sql` và `largeRelationsInsertFile.sql` → `sql/03_largeRelationsInsertFile.sql`. Tự viết `01`, `04`, `05`, `06`.
+   - Đối chiếu dữ liệu gốc: SV `'123'` = `Wingb`, đúng **`13`** bản ghi `takes`.
+   - Chạy file SQL có `DELIMITER` bằng `mysql.exe` (không chạy qua extension SQL của VS Code):
+     ```powershell
+     & "D:\Apps\MySQL\mysql-8.4.11-winx64\bin\mysql.exe" -u root -p -e "SOURCE E:/Documents/csdl/sql/04_extra_schema.sql; SOURCE E:/Documents/csdl/sql/05_extra_data.sql; SOURCE E:/Documents/csdl/sql/06_test.sql;"
+     ```
+2. **Code `db.h` / `db.c`:** Kết nối MySQL đọc từ `db.cnf` (`MYSQL_READ_DEFAULT_FILE`), helper đọc input (`fgets`), validate ID/semester/year.
+3. **Code lần lượt:** `Q01` → `Q02` → `Q03` → `Q04` → `Q05` → `Q06` → `Q07` → `Q08`. Mọi input người dùng đi qua Prepared Statement (`mysql_stmt_*`).
+4. **Biên dịch & chạy (Windows + GCC có sẵn):**
+   ```powershell
+   New-Item -ItemType Directory -Force build | Out-Null
+   gcc -std=c11 -Wall -Wextra -Iinclude -I"D:\Apps\MySQL\mysql-8.4.11-winx64\include" src\*.c -L"D:\Apps\MySQL\mysql-8.4.11-winx64\lib" -lmysql -o build\tkb_cli.exe
+   Copy-Item "D:\Apps\MySQL\mysql-8.4.11-winx64\lib\libmysql.dll" build\ -Force
+   .\build\tkb_cli.exe db.cnf
+   ```
+   *(Nếu nộp bài theo bộ `w64devkit`, dùng `Build-Windows.ps1` và `Run-Windows.ps1` của môn học.)*
+5. **Chụp minh chứng** trong `evidence/` cho cả ca thành công, ca không có dữ liệu, ca nhập sai, ca **trùng lịch `C↔H`** và cặp ca **`COMMIT` / `ROLLBACK`** của `Q08`.
