@@ -9,24 +9,24 @@ flowchart LR
     C --> M["main.c (Menu)"]
 ```
 
-## Phân công Giai đoạn 1: Code SQL trước (Nhóm 4 người — Đề 08)
+## Gợi ý chia 4 gói phần SQL (Đề 08 — chưa gán thành viên cụ thể)
 
-> **Lưu ý:** Giai đoạn 1 chia **100% phần SQL (`sql/01`–`06` và `Q01`–`Q08`)** cho 4 thành viên làm và test xong trên MySQL trước. **Phần code C (Phần B) sẽ chia ở Giai đoạn 2** sau khi SQL đã chạy chuẩn.
+> **Lưu ý:** Chỉ chia **phần SQL (`sql/01`–`06` và `Q01`–`Q08`)** thành **4 gói cân bằng** (mỗi gói gồm 1 truy vấn dễ/vừa + 1 truy vấn khó) để 4 thành viên tự nhận, chưa gán cứng người nào làm phần nào.
 
-| Thành viên | Truy vấn SQL chính (`sql/06_test.sql`) | Phần SQL nền phụ trách (`sql/01`, `04`, `05`, `06`) | Ca kiểm thử SQL (`Txx`) |
+| Gói việc | Truy vấn SQL chính (`sql/06_test.sql`) | Phần SQL nền đi kèm (`sql/01`, `04`, `05`, `06`) | Ca kiểm thử SQL (`Txx`) |
 |---|---|---|---|
-| **TV1** | `Q01`, `Q02` | `01_create_database.sql` + bảng `schedule_plan`, index, view `v_student_timetable` (`04_extra_schema.sql`) | Đối chiếu gốc + `T01`–`T04` |
-| **TV2** | `Q03`, `Q04` | Hàm `fn_slots_overlap()` (`04_extra_schema.sql`) + dữ liệu test `05_extra_data.sql` | `T05`–`T08` |
-| **TV3** | `Q05`, `Q06` | Trigger `BEFORE INSERT` (`04_extra_schema.sql`) + ghép hoàn chỉnh `06_test.sql` | `T09`–`T12` |
-| **TV4** | `Q07`, `Q08` | Chạy kiểm tra toàn bộ `01`→`06` (reset/re-run sạch không lỗi) + lưu minh chứng SQL | `T13`–`T16` |
+| **Gói 1** | `Q01` *(Dễ)*, `Q04` *(Khó)* | `01_create_database.sql` + bảng `schedule_plan`, index (`04_extra_schema.sql`) | Đối chiếu gốc + `T01`, `T02`, `T07`, `T08` |
+| **Gói 2** | `Q02` *(Dễ)*, `Q05` *(Khó)* | View `v_student_timetable` + hàm `fn_slots_overlap()` (`04_extra_schema.sql`) | `T03`, `T04`, `T09`, `T10` |
+| **Gói 3** | `Q03` *(Dễ)*, `Q08` *(Rất khó)* | Trigger `BEFORE INSERT` (`04_extra_schema.sql`) + ghép hoàn chỉnh `06_test.sql` | `T05`, `T06`, `T15`, `T16` |
+| **Gói 4** | `Q06` *(Vừa)*, `Q07` *(Vừa-Khó)* | Dữ liệu test `05_extra_data.sql` + kiểm tra chạy sạch lại toàn bộ `01`→`06` | `T11`, `T12`, `T13`, `T14` |
 
-> **Thứ tự thực hiện SQL:** **TV1** & **TV2** hoàn thành `01`, `04` (bảng, hàm, view) và `05` (dữ liệu test) trước để **TV3** & **TV4** có sẵn dữ liệu chạy `Q05`–`Q08`.
+> **Thứ tự thực hiện SQL:** Hoàn thành trước `01`, `04` (bảng, index, view, hàm) và `05_extra_data.sql` để cả nhóm có sẵn dữ liệu chạy `Q01`–`Q08`.
 
 ---
 
 # PHẦN A — Khung thuật toán code SQL (`sql/`)
 
-## A1. `sql/01_create_database.sql` *(Đầu mối: TV1)*
+## A1. `sql/01_create_database.sql` *(Gói 1)*
 - **Thuật toán:** dùng thẳng **`university_large`** (chỉ tạo nếu chưa có; nếu máy đã có sẵn dữ liệu thì bỏ qua chạy lại `02` và `03`).
 ```sql
 CREATE DATABASE IF NOT EXISTS university_large
@@ -38,7 +38,7 @@ USE university_large;
 - Copy **nguyên văn** từ `university.zip`, **không chỉnh sửa**.
 
 ## A3. `sql/04_extra_schema.sql` (Thiết kế bảng, hàm, view, trigger)
-> **Chia nhỏ phần `04_extra_schema.sql`:** **TV1** viết mục 1, 2, 4 (bảng + index + view); **TV2** viết mục 3 (`fn_slots_overlap`); **TV3** viết mục 5 (trigger `BEFORE INSERT`).
+> **Chia theo gói:** **Gói 1** viết mục 1, 2 (bảng `schedule_plan` + index); **Gói 2** viết mục 3, 4 (`fn_slots_overlap` + view `v_student_timetable`); **Gói 3** viết mục 5 (trigger `BEFORE INSERT`).
 Thứ tự nên viết:
 1. **Bảng `schedule_plan`:**
    - Thuật toán chọn khóa: 1 SV không được xếp trùng cùng 1 `(course_id, sec_id, semester, year)` → dùng **PK 5 cột**.
@@ -88,7 +88,7 @@ Thứ tự nên viết:
      2. Đếm số lớp trong `takes` hoặc `schedule_plan` có `fn_slots_overlap(slot_cu, slot_moi) = 1`.
      3. Nếu `> 0` → `SET NEW.status = 'CONFLICT';`.
 
-## A4. `sql/05_extra_data.sql` (Dữ liệu test có chủ đích) *(Đầu mối: TV2)*
+## A4. `sql/05_extra_data.sql` (Dữ liệu test có chủ đích) *(Gói 4)*
 - **Thuật toán chọn dữ liệu mẫu** (chỉ dùng ID có sẵn trong `university_large`, dùng `INSERT IGNORE` để chạy lại không lỗi):
   - 1 cặp lớp **chồng giờ `C↔H`**: SV `'123'`, `Fall 2009`, thêm `105-1` (`C`) và `304-1` (`H`).
   - 1 lớp **trùng cùng slot `C`**: SV `'123'`, `Fall 2009`, thêm `242-1` (`C`).
@@ -99,20 +99,20 @@ VALUES ('123', '105', '1', 'Fall', 2009, 'PLANNED', 'Test slot C');
 /* TODO: them 304-1 (Fall 2009), 242-1 (Fall 2009), 679-1 (Spring 2010) */
 ```
 
-## A5. `sql/06_test.sql` — Thuật toán SQL cho `Q01`–`Q08` *(Đầu mối ghép file: TV3; mỗi thành viên tự viết phần truy vấn của mình)*
+## A5. `sql/06_test.sql` — Thuật toán SQL cho `Q01`–`Q08`
 1. **Đối chiếu gốc (bắt buộc — Phần chung):**
    ```sql
    SELECT ID, name, dept_name FROM student WHERE ID = '123';
    SELECT COUNT(*) FROM takes WHERE ID = '123';  -- ky vong: 13
    ```
-2. **[TV1] Q01 (Tìm lớp mở):** `section JOIN course LEFT JOIN time_slot` → lọc `semester`, `year`, `course_id/title LIKE '%tu_khoa%'` → sắp theo mã môn, lớp, thứ (`FIELD(day,'M','T','W','R','F')`).
-3. **[TV1] Q02 (TKB cá nhân):** lọc từ `v_student_timetable` theo `student_id, semester, year` → `ORDER BY FIELD(day,...), start_hr IS NULL, start_hr, start_min`.
-4. **[TV2] Q03 (Dữ liệu cho lưới tuần):** dùng chính kết quả Q02 (trả `day, start_hr, end_hr, course_id, sec_id, src`), C sẽ gom vào mảng 2 chiều.
-5. **[TV2] Q04 (Check 1 lớp mới trước khi thêm):**
+2. **Q01 (Tìm lớp mở):** `section JOIN course LEFT JOIN time_slot` → lọc `semester`, `year`, `course_id/title LIKE '%tu_khoa%'` → sắp theo mã môn, lớp, thứ (`FIELD(day,'M','T','W','R','F')`).
+3. **Q02 (TKB cá nhân):** lọc từ `v_student_timetable` theo `student_id, semester, year` → `ORDER BY FIELD(day,...), start_hr IS NULL, start_hr, start_min`.
+4. **Q03 (Dữ liệu cho lưới tuần):** dùng chính kết quả Q02 (trả `day, start_hr, end_hr, course_id, sec_id, src`) chuẩn hóa cột ngày/giờ để lọc/hiển thị theo thứ & khung giờ.
+5. **Q04 (Check 1 lớp mới trước khi thêm):**
    - Lấy `v_new_slot` của lớp mới từ `section`.
    - `UNION ALL` giữa `takes` và `schedule_plan` (loại trừ chính lớp mới) → lọc `fn_slots_overlap(s.time_slot_id, v_new_slot) = 1`.
    - Dùng `CASE WHEN s.time_slot_id = v_new_slot THEN 'SAME_SLOT' ELSE 'TIME_OVERLAP' END`.
-6. **[TV3] Q05 (Tất cả cặp trùng của SV trong kỳ):**
+6. **Q05 (Tất cả cặp trùng của SV trong kỳ):**
    - Tạo CTE `stu_secs` = `takes UNION ALL schedule_plan(PLANNED/CONFLICT)` trong kỳ.
    - Self-join `stu_secs a JOIN stu_secs b` với điều kiện **khử cặp lặp & tự so sánh**:
      `(a.course_id < b.course_id OR (a.course_id = b.course_id AND a.sec_id < b.sec_id))`.
@@ -126,11 +126,11 @@ VALUES ('123', '105', '1', 'Fall', 2009, 'PLANNED', 'Test slot C');
      ON (a.course_id < b.course_id OR (a.course_id = b.course_id AND a.sec_id < b.sec_id))
    WHERE /* TODO: dieu kien trung slot hoac giao [start, end) */;
    ```
-7. **[TV3] Q06 (CRUD `schedule_plan`):** thử đủ `INSERT` → `UPDATE` → `DELETE` và 1 ca lỗi trùng PK (`1062`) / 1 ca sai FK (`1452`).
-8. **[TV4] Q07 (Đối chiếu & thống kê `GROUP BY`):**
+7. **Q06 (CRUD `schedule_plan`):** thử đủ `INSERT` → `UPDATE` → `DELETE` và 1 ca lỗi trùng PK (`1062`) / 1 ca sai FK (`1452`).
+8. **Q07 (Đối chiếu & thống kê `GROUP BY`):**
    - Đối chiếu: `schedule_plan LEFT JOIN takes` (`UNION` với `takes LEFT JOIN schedule_plan WHERE sp.student_id IS NULL`).
    - Thống kê tải học theo ngày: `FROM v_student_timetable ... GROUP BY COALESCE(day, 'UNDEF')` với `COUNT(DISTINCT course_id, sec_id)` và `SUM(credits)`.
-9. **[TV4] Q08 (Transaction `COMMIT`/`ROLLBACK`):**
+9. **Q08 (Transaction `COMMIT`/`ROLLBACK`):**
    - Chạy `START TRANSACTION` → `SELECT ... FOR UPDATE` → kiểm tra Q05 `== 0` (nếu `> 0` → `ROLLBACK`!) → `INSERT INTO takes ... SELECT ...` → `UPDATE schedule_plan SET status = 'CONFIRMED' ...` → `COMMIT`.
    - Test trên **2 ca**: SV `'123'` `Fall 2009` (**phải `ROLLBACK`**) và SV `'123'` `Spring 2010` (**phải `COMMIT`**).
 
