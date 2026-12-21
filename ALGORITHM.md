@@ -9,16 +9,18 @@ flowchart LR
     C --> M["main.c (Menu)"]
 ```
 
-## Phân công theo thành viên (Nhóm 4 người — Đề 08)
+## Phân công Giai đoạn 1: Code SQL trước (Nhóm 4 người — Đề 08)
 
-| Thành viên | Truy vấn chính | Tệp C phụ trách | Đầu mối chung | Ca kiểm thử (`Txx`) |
-|---|---|---|---|---|
-| **TV1** | `Q01`, `Q02` | `src/timetable.c` (`tt_search_sections`, `tt_show_student_timetable`) | `db.h/c`, `main.c`, `sql/01`, `sql/04` | `T01`–`T04` |
-| **TV2** | `Q03`, `Q04` | `src/timetable.c` (`tt_show_weekly_grid`), `src/conflict.c` (`cf_check_new_section`) | `sql/05`, `test_matrix.csv`, script build/run | `T05`–`T08` |
-| **TV3** | `Q05`, `Q06` | `src/conflict.c` (`cf_list_student_conflicts`), `src/plan.c` (`pl_add`, `pl_update`, `pl_remove`) | `sql/06_test.sql`, `REPORT.docx` | `T09`–`T12` |
-| **TV4** | `Q07`, `Q08` | `src/plan.c` (`pl_compare_with_takes`, `pl_stats_by_day`, `pl_confirm_schedule`) | `README.txt`, `team.json`, `member_work.csv`, `slides.pptx` | `T13`–`T16` |
+> **Lưu ý:** Giai đoạn 1 chia **100% phần SQL (`sql/01`–`06` và `Q01`–`Q08`)** cho 4 thành viên làm và test xong trên MySQL trước. **Phần code C (Phần B) sẽ chia ở Giai đoạn 2** sau khi SQL đã chạy chuẩn.
 
-> **Phụ thuộc giữa các phần việc:** Làm xong `sql/04` + `sql/05` + `db.c` trước; sau đó **TV2** ưu tiên `Q04` (để **TV3** gọi trong `Q06`), **TV3** ưu tiên `Q05` (để **TV4** gọi trong `Q08`).
+| Thành viên | Truy vấn SQL chính (`sql/06_test.sql`) | Phần SQL nền phụ trách (`sql/01`, `04`, `05`, `06`) | Ca kiểm thử SQL (`Txx`) |
+|---|---|---|---|
+| **TV1** | `Q01`, `Q02` | `01_create_database.sql` + bảng `schedule_plan`, index, view `v_student_timetable` (`04_extra_schema.sql`) | Đối chiếu gốc + `T01`–`T04` |
+| **TV2** | `Q03`, `Q04` | Hàm `fn_slots_overlap()` (`04_extra_schema.sql`) + dữ liệu test `05_extra_data.sql` | `T05`–`T08` |
+| **TV3** | `Q05`, `Q06` | Trigger `BEFORE INSERT` (`04_extra_schema.sql`) + ghép hoàn chỉnh `06_test.sql` | `T09`–`T12` |
+| **TV4** | `Q07`, `Q08` | Chạy kiểm tra toàn bộ `01`→`06` (reset/re-run sạch không lỗi) + lưu minh chứng SQL | `T13`–`T16` |
+
+> **Thứ tự thực hiện SQL:** **TV1** & **TV2** hoàn thành `01`, `04` (bảng, hàm, view) và `05` (dữ liệu test) trước để **TV3** & **TV4** có sẵn dữ liệu chạy `Q05`–`Q08`.
 
 ---
 
@@ -35,7 +37,8 @@ USE university_large;
 ## A2. `sql/02_DDL.sql` & `sql/03_largeRelationsInsertFile.sql`
 - Copy **nguyên văn** từ `university.zip`, **không chỉnh sửa**.
 
-## A3. `sql/04_extra_schema.sql` (Thiết kế bảng, hàm, view, trigger) *(Đầu mối: TV1)*
+## A3. `sql/04_extra_schema.sql` (Thiết kế bảng, hàm, view, trigger)
+> **Chia nhỏ phần `04_extra_schema.sql`:** **TV1** viết mục 1, 2, 4 (bảng + index + view); **TV2** viết mục 3 (`fn_slots_overlap`); **TV3** viết mục 5 (trigger `BEFORE INSERT`).
 Thứ tự nên viết:
 1. **Bảng `schedule_plan`:**
    - Thuật toán chọn khóa: 1 SV không được xếp trùng cùng 1 `(course_id, sec_id, semester, year)` → dùng **PK 5 cột**.
@@ -135,9 +138,11 @@ VALUES ('123', '105', '1', 'Fall', 2009, 'PLANNED', 'Test slot C');
 
 ---
 
-# PHẦN B — Khung thuật toán code C (`include/`, `src/`)
+# PHẦN B — Khung thuật toán code C (`include/`, `src/`) *(Giai đoạn 2 — chia sau khi xong SQL)*
 
-## 0. Nền tảng chung (`include/db.h`, `src/db.c`, `src/main.c`) *(Đầu mối: TV1)*
+> **Ghi chú:** Phần C bên dưới là tài liệu tham khảo trước cho **Giai đoạn 2**; chưa phân công cố định cho đến khi nhóm chạy thông toàn bộ phần SQL (`Phần A`).
+
+## 0. Nền tảng chung (`include/db.h`, `src/db.c`, `src/main.c`)
 
 ### Các bước
 1. `db_connect(config_path)`: kiểm tra file tồn tại (`fopen`) → `mysql_init` → `mysql_options(..., MYSQL_READ_DEFAULT_FILE, config_path)` → `mysql_real_connect(..., NULL, ...)` → `mysql_set_character_set("utf8mb4")`.
@@ -165,7 +170,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV1] Q01 — Tìm lớp học phần mở (`src/timetable.c`: `tt_search_sections`) — Ca thử: `T01`, `T02`
+## Q01 — Tìm lớp học phần mở (`src/timetable.c`: `tt_search_sections`)
 
 - **Input:** `semester`, `year`, `keyword` (có thể rỗng → lấy tất cả).
 - **Output:** Bảng lớp mở gồm `course_id`, `sec_id`, `title`, `credits`, `time_slot_id`, `day`, `gio_hoc`.
@@ -185,7 +190,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV1] Q02 — Xem TKB cá nhân (`src/timetable.c`: `tt_show_student_timetable`) — Ca thử: `T03`, `T04`
+## Q02 — Xem TKB cá nhân (`src/timetable.c`: `tt_show_student_timetable`)
 
 - **Input:** `student_id`, `semester`, `year`.
 - **Output:** Danh sách lớp từ `takes` (nhãn `TAKES`) + `schedule_plan` (`PLANNED`/`CONFLICT`), sắp xếp theo thứ (`M,T,W,R,F`) rồi giờ bắt đầu.
@@ -204,7 +209,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV2] Q03 — Lưới TKB tuần Thứ 2 → Thứ 6 (`src/timetable.c`: `tt_show_weekly_grid`) — Ca thử: `T05`, `T06`
+## Q03 — Lưới TKB tuần Thứ 2 → Thứ 6 (`src/timetable.c`: `tt_show_weekly_grid`)
 
 - **Input:** `student_id`, `semester`, `year`.
 - **Output:** Bảng lưới 10 khung giờ (`08:00` → `17:00`) × 5 ngày (`M, T, W, R, F`), đánh dấu ô bị trùng.
@@ -233,7 +238,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV2] Q04 — Kiểm tra trùng lịch khi thêm 1 lớp mới (`src/conflict.c`: `cf_check_new_section`) — Ca thử: `T07`, `T08`
+## Q04 — Kiểm tra trùng lịch khi thêm 1 lớp mới (`src/conflict.c`: `cf_check_new_section`)
 
 - **Input:** `student_id`, `course_id`, `sec_id`, `semester`, `year`.
 - **Output:** Danh sách các lớp hiện có (trong `takes` hoặc `schedule_plan`) bị trùng với lớp mới; trả về số lượng trùng (`int`).
@@ -256,7 +261,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV3] Q05 — Liệt kê toàn bộ cặp lớp trùng lịch trong kỳ (`src/conflict.c`: `cf_list_student_conflicts`) — Ca thử: `T09`, `T10`
+## Q05 — Liệt kê toàn bộ cặp lớp trùng lịch trong kỳ (`src/conflict.c`: `cf_list_student_conflicts`)
 
 - **Input:** `student_id`, `semester`, `year`.
 - **Output:** Tất cả cặp `(lớp 1, lớp 2, loại trùng SAME_SLOT/TIME_OVERLAP)` và tổng số cặp trùng (trả về `int` cho **Q08** gọi lại!).
@@ -280,7 +285,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV3] Q06 — CRUD kế hoạch TKB (`src/plan.c`: `pl_add`, `pl_update`, `pl_remove`) — Ca thử: `T11`, `T12`
+## Q06 — CRUD kế hoạch TKB (`src/plan.c`: `pl_add`, `pl_update`, `pl_remove`)
 
 - **Thuật toán 3 thao tác:**
   1. **`pl_add` (`INSERT`):**
@@ -307,7 +312,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV4] Q07 — Đối chiếu `schedule_plan` với `takes` & thống kê theo ngày (`src/plan.c`) — Ca thử: `T13`, `T14`
+## Q07 — Đối chiếu `schedule_plan` với `takes` & thống kê theo ngày (`src/plan.c`)
 
 - **Hai hàm nhỏ dùng chung `student_id`, `semester`, `year`:**
   1. **`pl_compare_with_takes()`**:
@@ -329,7 +334,7 @@ buf[strcspn(buf, "\r\n")] = '\0';
 
 ---
 
-## [TV4] Q08 — Xác nhận xếp TKB vào `takes` (Transaction `COMMIT`/`ROLLBACK`) (`src/plan.c`: `pl_confirm_schedule`) — Ca thử: `T15`, `T16`
+## Q08 — Xác nhận xếp TKB vào `takes` (Transaction `COMMIT`/`ROLLBACK`) (`src/plan.c`: `pl_confirm_schedule`)
 
 - **Input:** `student_id`, `semester`, `year`.
 - **Thuật toán 5 bước nguyên tử:**

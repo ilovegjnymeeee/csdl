@@ -47,29 +47,29 @@ csdl/
 - **Core (không sửa):** `student`, `course`, `section`, `time_slot`, `takes`.
 - **Mở rộng (`sql/04_extra_schema.sql`):** `schedule_plan(student_id, course_id, sec_id, semester, year, status, note)` — PK 5 cột, FK về `student` và `section`.
 
-| Mã | Phụ trách | Nhiệm vụ truy vấn | SQL chính | Hàm C gợi ý | File | Ca thử (`Txx`) |
+| Mã | Phụ trách SQL (GĐ 1) | Nhiệm vụ truy vấn | SQL chính | Hàm C tham khảo (GĐ 2 chia sau) | File C dự kiến | Ca thử (`Txx`) |
 |---|---|---|---|---|---|---|
 | **Q01** | **TV1** | **Tìm lớp học phần mở** theo học kỳ/năm (+ lọc mã môn/tên môn) để chọn xếp TKB | `SELECT` + `JOIN course` + `LEFT JOIN time_slot` | `tt_search_sections()` | `src/timetable.c` | `T01`, `T02` |
 | **Q02** | **TV1** | **Xem TKB cá nhân** (`takes` + `schedule_plan`) sắp xếp theo thứ & giờ học | `UNION ALL` + `JOIN` + `ORDER BY FIELD(day,...), start_hr, start_min` | `tt_show_student_timetable()` | `src/timetable.c` | `T03`, `T04` |
-| **Q03** | **TV2** | **Sắp xếp & hiển thị lưới TKB tuần** (Thứ 2 → Thứ 6 theo khung giờ, đánh dấu buổi trùng) | Tái dùng truy vấn Q02, gom vào mảng lưới `grid[gio][thu]` trong C | `tt_show_weekly_grid()` | `src/timetable.c` | `T05`, `T06` |
+| **Q03** | **TV2** | **Sắp xếp & hiển thị lưới TKB tuần** (Thứ 2 → Thứ 6 theo khung giờ, đánh dấu buổi trùng) | Truy vấn dữ liệu TKB tuần chuẩn hóa thứ/giờ (tái dùng Q02) | `tt_show_weekly_grid()` | `src/timetable.c` | `T05`, `T06` |
 | **Q04** | **TV2** | **Kiểm tra trùng lịch trước khi thêm 1 lớp mới** cho sinh viên (cùng `time_slot_id` hoặc chồng giờ `C↔H`) | `JOIN time_slot` với điều kiện `t1.day = t2.day AND s1 < e2 AND s2 < e1` | `cf_check_new_section()` | `src/conflict.c` | `T07`, `T08` |
 | **Q05** | **TV3** | **Liệt kê mọi cặp lớp bị trùng lịch** trong kỳ của sinh viên (gồm cả `takes` và `schedule_plan`) | Self-join tập lớp `(takes ∪ schedule_plan)` với điều kiện khử cặp lặp | `cf_list_student_conflicts()` | `src/conflict.c` | `T09`, `T10` |
-| **Q06** | **TV3** | **CRUD kế hoạch TKB (`schedule_plan`)**: thêm / đổi trạng thái hoặc ghi chú / bỏ lớp | `INSERT`, `UPDATE`, `DELETE` bằng Prepared Statement | `pl_add()`, `pl_update()`, `pl_remove()` | `src/plan.c` | `T11`, `T12` |
+| **Q06** | **TV3** | **CRUD kế hoạch TKB (`schedule_plan`)**: thêm / đổi trạng thái hoặc ghi chú / bỏ lớp | `INSERT`, `UPDATE`, `DELETE` | `pl_add()`, `pl_update()`, `pl_remove()` | `src/plan.c` | `T11`, `T12` |
 | **Q07** | **TV4** | **Đối chiếu kế hoạch với `takes` & thống kê tải học theo ngày** | `LEFT JOIN`/`UNION` + `GROUP BY day` (`COUNT`, `SUM(credits)`) | `pl_compare_with_takes()`, `pl_stats_by_day()` | `src/plan.c` | `T13`, `T14` |
 | **Q08** | **TV4** | **Xác nhận xếp TKB vào `takes` (Transaction)** — chặn tuyệt đối nếu còn trùng lịch | `START TRANSACTION` → `FOR UPDATE` → check Q05 = 0 → `INSERT takes` → `UPDATE schedule_plan` → `COMMIT` / `ROLLBACK` | `pl_confirm_schedule()` | `src/plan.c` | `T15`, `T16` |
 
-### Phân công chi tiết cho nhóm 4 thành viên (Đề 08)
+### Phân công Giai đoạn 1 — Code & test phần SQL trước (Nhóm 4 thành viên — Đề 08)
 
-Mỗi thành viên sở hữu **2 truy vấn chính** (SQL + hàm C + ca kiểm thử + minh chứng trong `evidence/members/<MSSV>/` + khai báo trong `member_work.csv`) và 1 phần đầu mối chung (cả nhóm đều phải hiểu luồng chung khi vấn đáp):
+> **Nguyên tắc:** Nhóm làm xong và kiểm thử sạch toàn bộ phần **SQL (`sql/01`–`06` + `Q01`–`Q08`)** ở **Giai đoạn 1**; phần **code C (`include/`, `src/`) sẽ phân công ở Giai đoạn 2**.
 
-| Thành viên | 2 truy vấn chính | Đầu mối phần việc chung | Minh chứng (`evidence/members/<MSSV>/`) |
+| Thành viên | 2 truy vấn SQL chính (`sql/06_test.sql`) | Phần SQL nền phụ trách | Ca thử SQL & minh chứng |
 |---|---|---|---|
-| **TV1** | `Q01` + `Q02` | Hạ tầng C (`db.h/c`, `main.c`) & Schema (`01_create_database.sql`, `04_extra_schema.sql`) | `Q01_T01`, `Q01_T02`, `Q02_T03`, `Q02_T04` |
-| **TV2** | `Q03` + `Q04` | Dữ liệu test (`05_extra_data.sql`), script build/run & tổng hợp `test_matrix.csv` | `Q03_T05`, `Q03_T06`, `Q04_T07`, `Q04_T08` |
-| **TV3** | `Q05` + `Q06` | Tổng hợp `06_test.sql` & biên tập `REPORT.docx` | `Q05_T09`, `Q05_T10`, `Q06_T11`, `Q06_T12` |
-| **TV4** | `Q07` + `Q08` | Hồ sơ nộp (`README.txt`, `team.json`, `member_work.csv`, `slides.pptx` ≤ 4 slide) & chạy `Validate-Submission.ps1` | `Q07_T13`, `Q07_T14`, `Q08_T15` (`ROLLBACK`), `Q08_T16` (`COMMIT`) |
+| **TV1** | **Q01** (Tìm lớp mở) + **Q02** (Xem TKB cá nhân) | `sql/01_create_database.sql` (schema `university_btl_nhomXX`) + bảng `schedule_plan`, index, view `v_student_timetable` trong `sql/04_extra_schema.sql` | Đối chiếu gốc SV `'123'` (`13` takes) + `T01`–`T04` |
+| **TV2** | **Q03** (Truy vấn dữ liệu lưới TKB tuần) + **Q04** (Check trùng 1 lớp mới, gồm `C↔H`) | Hàm `fn_slots_overlap()` trong `sql/04_extra_schema.sql` + dữ liệu test mẫu trong `sql/05_extra_data.sql` | `T05`–`T08` (ca sạch, `SAME_SLOT`, `C↔H`, slot thiếu `I..P`) |
+| **TV3** | **Q05** (Liệt kê mọi cặp trùng bằng CTE self-join) + **Q06** (CRUD `schedule_plan`) | Trigger `BEFORE INSERT` trên `schedule_plan` (trong `sql/04_extra_schema.sql`) + ghép hoàn chỉnh `sql/06_test.sql` | `T09`–`T12` (SV `'46260'`, lỗi PK `1062` & FK `1452`) |
+| **TV4** | **Q07** (Đối chiếu `takes` & thống kê `GROUP BY day`) + **Q08** (Transaction `COMMIT`/`ROLLBACK`) | Rà soát chạy lại toàn bộ `sql/01`→`06` từ đầu (reset/re-run sạch không lỗi) + chốt bảng kết quả kiểm thử SQL | `T13`–`T16` (`ROLLBACK` `Fall 2009` & `COMMIT` `Spring 2010`) |
 
-> **Lưu ý phối hợp phụ thuộc:** TV2 hoàn thành sớm `Q04` (`cf_check_new_section`) để TV3 gọi trong `Q06` (`pl_add`); TV3 hoàn thành sớm `Q05` (`cf_list_student_conflicts`) để TV4 gọi trong `Q08` (`pl_confirm_schedule`). Khi đóng gói nộp bài, dùng schema riêng `university_btl_nhomXX` theo quy cách môn học.
+> **Thứ tự làm SQL:** **TV1 + TV2** chốt trước `01`, `04` (bảng + hàm + view) và `05` (dữ liệu test) để **TV3 + TV4** có bảng và dữ liệu test `Q05`–`Q08` ngay trong `mysql.exe` / MySQL Workbench. Sau khi `sql/01`–`06` chạy thông và ra đúng kết quả mong đợi mới chuyển sang **Giai đoạn 2 (chia code C)**.
 
 ---
 
