@@ -47,16 +47,16 @@ csdl/
 - **Core (không sửa):** `student`, `course`, `section`, `time_slot`, `takes`.
 - **Mở rộng (`sql/04_extra_schema.sql`):** `schedule_plan(student_id, course_id, sec_id, semester, year, status, note)` — PK 5 cột, FK về `student` và `section`.
 
-| Mã | Nhiệm vụ truy vấn SQL | Kỹ thuật SQL chính | Mức độ | Ca thử SQL (`Txx`) |
+| Mã | Nhiệm vụ truy vấn SQL | Kỹ thuật SQL chính | | Ca thử SQL (`Txx`) |
 |---|---|---|---|---|
-| **Q01** | **Tìm lớp học phần mở** theo học kỳ/năm (+ lọc mã môn/tên môn) | `SELECT` + `JOIN course` + `LEFT JOIN time_slot` + `LIKE` | Dễ | `T01`, `T02` |
-| **Q02** | **Xem TKB cá nhân** (`takes` + `schedule_plan`) sắp xếp theo thứ & giờ học | `UNION ALL` + `LEFT JOIN time_slot` + `ORDER BY FIELD(...)` | Dễ | `T03`, `T04` |
-| **Q03** | **Truy vấn dữ liệu lịch tuần** (Thứ 2 → Thứ 6, đánh dấu lớp thiếu slot `I..P`) | Tái dùng `Q02` / `v_student_timetable`, chuẩn hóa `day, start_hr, end_hr` | Dễ | `T05`, `T06` |
-| **Q04** | **Kiểm tra trùng lịch trước khi thêm 1 lớp mới** (cùng `time_slot_id` hoặc chồng giờ `C↔H`) | `JOIN time_slot` với `t1.day = t2.day AND s1 < e2 AND s2 < e1` | Khó | `T07`, `T08` |
-| **Q05** | **Liệt kê mọi cặp lớp bị trùng lịch** trong kỳ (`takes` ∪ `schedule_plan`) | CTE + self-join khử cặp lặp `(a < b)` | Khó | `T09`, `T10` |
-| **Q06** | **CRUD kế hoạch TKB (`schedule_plan`)**: thêm / đổi trạng thái hoặc ghi chú / bỏ lớp | `INSERT`, `UPDATE`, `DELETE` + test lỗi `1062` / `1452` | Vừa | `T11`, `T12` |
-| **Q07** | **Đối chiếu kế hoạch với `takes` & thống kê tải học theo ngày** | `LEFT JOIN`/`UNION` + `GROUP BY day` (`COUNT(DISTINCT ...)`, `SUM(credits)`) | Vừa-Khó | `T13`, `T14` |
-| **Q08** | **Xác nhận xếp TKB vào `takes` (Transaction)** — chặn tuyệt đối nếu còn trùng lịch | `START TRANSACTION` → `FOR UPDATE` → check `Q05` = 0 → `INSERT takes` → `UPDATE` → `COMMIT`/`ROLLBACK` | Rất khó | `T15`, `T16` |
+| **Q01** | **Tìm lớp học phần mở** theo học kỳ/năm (+ lọc mã môn/tên môn) | `SELECT` + `JOIN course` + `LEFT JOIN time_slot` + `LIKE`  `T01`, `T02` |
+| **Q02** | **Xem TKB cá nhân** (`takes` + `schedule_plan`) sắp xếp theo thứ & giờ học | `UNION ALL` + `LEFT JOIN time_slot` + `ORDER BY FIELD(...)`  | `T03`, `T04` |
+| **Q03** | **Truy vấn dữ liệu lịch tuần** (Thứ 2 → Thứ 6, đánh dấu lớp thiếu slot `I..P`) | Tái dùng `Q02` / `v_student_timetable`, chuẩn hóa `day, start_hr, end_hr`  | `T05`, `T06` |
+| **Q04** | **Kiểm tra trùng lịch trước khi thêm 1 lớp mới** (cùng `time_slot_id` hoặc chồng giờ `C↔H`) | `JOIN time_slot` với `t1.day = t2.day AND s1 < e2 AND s2 < e1`  | `T07`, `T08` |
+| **Q05** | **Liệt kê mọi cặp lớp bị trùng lịch** trong kỳ (`takes` ∪ `schedule_plan`) | CTE + self-join khử cặp lặp `(a < b)` |  | `T09`, `T10` |
+| **Q06** | **CRUD kế hoạch TKB (`schedule_plan`)**: thêm / đổi trạng thái hoặc ghi chú / bỏ lớp | `INSERT`, `UPDATE`, `DELETE` + test lỗi `1062` / `1452`   | `T11`, `T12` |
+| **Q07** | **Đối chiếu kế hoạch với `takes` & thống kê tải học theo ngày** | `LEFT JOIN`/`UNION` + `GROUP BY day` (`COUNT(DISTINCT ...)`, `SUM(credits)`)  | `T13`, `T14` |
+| **Q08** | **Xác nhận xếp TKB vào `takes` (Transaction)** — chặn tuyệt đối nếu còn trùng lịch | `START TRANSACTION` → `FOR UPDATE` → check `Q05` = 0 → `INSERT takes` → `UPDATE` → `COMMIT`/`ROLLBACK` | `T15`, `T16` |
 
 ### Gợi ý gom 8 truy vấn SQL thành 4 gói việc (Đề 08 — chưa gán thành viên cụ thể)
 
@@ -64,10 +64,10 @@ csdl/
 
 | Gói việc | 2 truy vấn SQL chính (`sql/06_test.sql`) | Phần SQL nền đi kèm | Ca thử SQL (`Txx`) |
 |---|---|---|---|
-| **Gói 1** | **Q01** *(Dễ)* + **Q04** *(Khó)* | `sql/01_create_database.sql` + bảng `schedule_plan`, index trong `sql/04_extra_schema.sql` | Đối chiếu gốc + `T01`, `T02`, `T07`, `T08` |
-| **Gói 2** | **Q02** *(Dễ)* + **Q05** *(Khó)* | View `v_student_timetable` + hàm `fn_slots_overlap()` trong `sql/04_extra_schema.sql` | `T03`, `T04`, `T09`, `T10` |
-| **Gói 3** | **Q03** *(Dễ)* + **Q08** *(Rất khó)* | Trigger `BEFORE INSERT` (`sql/04_extra_schema.sql`) + ghép hoàn chỉnh `sql/06_test.sql` | `T05`, `T06`, `T15`, `T16` |
-| **Gói 4** | **Q06** *(Vừa)* + **Q07** *(Vừa-Khó)* | Dữ liệu test mẫu `sql/05_extra_data.sql` + rà soát chạy lại toàn bộ `sql/01`→`06` | `T11`, `T12`, `T13`, `T14` |
+| **Gói 1** | | `sql/01_create_database.sql` + bảng `schedule_plan`, index trong `sql/04_extra_schema.sql` | Đối chiếu gốc + `T01`, `T02`, `T07`, `T08` |
+| **Gói 2** | | View `v_student_timetable` + hàm `fn_slots_overlap()` trong `sql/04_extra_schema.sql` | `T03`, `T04`, `T09`, `T10` |
+| **Gói 3** || Trigger `BEFORE INSERT` (`sql/04_extra_schema.sql`) + ghép hoàn chỉnh `sql/06_test.sql` | `T05`, `T06`, `T15`, `T16` |
+| **Gói 4**  | Dữ liệu test mẫu `sql/05_extra_data.sql` + rà soát chạy lại toàn bộ `sql/01`→`06` | `T11`, `T12`, `T13`, `T14` |
 
 > **Thứ tự phối hợp SQL:** Chốt trước `01`, `04` (bảng, index, view, `fn_slots_overlap`) và `05_extra_data.sql` để cả nhóm chạy & test `Q01`–`Q08` trên cùng dữ liệu chuẩn.
 
