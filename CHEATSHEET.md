@@ -1,10 +1,12 @@
-# CHEATSHEET — TKB & Trùng lịch (`Q01`–`Q08`)
+# CHEATSHEET — TKB & Trùng lịch (`Q01`–`Q08`, Đề 08 EE4253)
 
-Tra cứu gọn đúng những thứ cần dùng để tự code **8 nhiệm vụ TKB & trùng lịch** bằng SQL (MySQL 8.4) và C11 (`libmysql`).
+Tra cứu gọn đúng những thứ cần dùng để tự code **8 nhiệm vụ TKB & trùng lịch** bằng SQL (MySQL 8.4) và C11 (`libmysql`), bám đúng quy định bài tập lớn EE4253.
 
 ---
 
-## 1. Bảng & dữ liệu cần nhớ trong `university_large`
+## 1. Bảng & dữ liệu cần nhớ (`university_large` → `university_btl_nhomXX`)
+
+> **Quy định schema:** Không thao tác trực tiếp trên schema tham chiếu `university_large`. Mỗi nhóm tạo schema riêng `university_btl_nhomXX` (viết thường, ví dụ `university_btl_nhom01`), nạp `02_DDL.sql` và `03_largeRelationsInsertFile.sql` nguyên trạng rồi dùng đúng tên schema này trong `team.json` và `db.cnf`.
 
 | Bảng | Khóa chính | Cột chính |
 |---|---|---|
@@ -26,6 +28,14 @@ Tra cứu gọn đúng những thứ cần dùng để tự code **8 nhiệm v�
 ---
 
 ## 2. Mẫu SQL đúng cho 8 nhiệm vụ
+
+### Tạo schema riêng (`sql/01_create_database.sql`)
+```sql
+CREATE DATABASE university_btl_nhomXX
+    CHARACTER SET utf8mb4;
+USE university_btl_nhomXX;
+```
+> Thay `XX` bằng mã nhóm do giảng viên xác nhận. Không sửa `sql/02_DDL.sql` và `sql/03_largeRelationsInsertFile.sql`; chỉ chạy lại 2 tệp gốc trên CSDL mới (chúng có lệnh xóa dữ liệu trước khi nạp).
 
 ### Bảng mở rộng (`sql/04_extra_schema.sql`)
 ```sql
@@ -113,18 +123,22 @@ DELETE FROM schedule_plan
 WHERE student_id = ? AND course_id = ? AND sec_id = ? AND semester = ? AND year = ?;
 ```
 
-### `Q07` — Thống kê tải học theo ngày (`GROUP BY`)
+### `Q07` — Đối chiếu kế hoạch & thống kê tải học theo ngày (`GROUP BY`)
 ```sql
 SELECT COALESCE(ts.day, 'UNDEF') AS thu,
+       u.src,
        COUNT(DISTINCT s.course_id, s.sec_id) AS so_lop,
+       COUNT(ts.time_slot_id) AS so_buoi,
        SUM(c.credits) AS tong_tc
-FROM (/* takes UNION ALL schedule_plan PLANNED/CONFLICT */) u
+FROM (/* takes ('TAKES') UNION ALL schedule_plan PLANNED/CONFLICT */) u
 JOIN section s ON s.course_id = u.course_id AND s.sec_id = u.sec_id
               AND s.semester = u.semester   AND s.year = u.year
 JOIN course c  ON c.course_id = u.course_id
 LEFT JOIN time_slot ts ON ts.time_slot_id = s.time_slot_id
-GROUP BY COALESCE(ts.day, 'UNDEF');
+GROUP BY COALESCE(ts.day, 'UNDEF'), u.src
+ORDER BY FIELD(thu, 'M','T','W','R','F','UNDEF'), u.src;
 ```
+> `SUM(c.credits)` ở đây là tổng tín chỉ của các lớp có buổi học trong ngày (một môn học M/W/F sẽ xuất hiện ở cả 3 ngày). Khi cần tổng tín chỉ không lặp theo kỳ, tính trực tiếp trên bảng `u` trước khi `JOIN time_slot`.
 
 ### `Q08` — Transaction xác nhận vào `takes`
 ```sql
@@ -134,7 +148,7 @@ SELECT COUNT(*) FROM schedule_plan
 WHERE student_id = ? AND semester = ? AND year = ?
   AND status IN ('PLANNED','CONFLICT') FOR UPDATE;
 -- 2. Kiem tra so cap trung (Q05) == 0; neu > 0 -> ROLLBACK;
--- 3. Ghi vao takes
+-- 3. Ghi vao takes (neu lop da co trong takes se dinh loi 1062 -> ROLLBACK)
 INSERT INTO takes (ID, course_id, sec_id, semester, year, grade)
 SELECT student_id, course_id, sec_id, semester, year, NULL
 FROM schedule_plan
@@ -165,15 +179,26 @@ mysql_set_character_set(db, "utf8mb4");
 ### Prepared Statement (dùng `bool` trong MySQL 8.4, không dùng `my_bool`)
 ```c
 MYSQL_STMT *st = mysql_stmt_init(db);
-mysql_stmt_prepare(st, sql, (unsigned long)strlen(sql));
+if (!st) {
+    fprintf(stderr, "Init loi (%u): %s\n", mysql_errno(db), mysql_error(db));
+    return -1;
+}
+if (mysql_stmt_prepare(st, sql, (unsigned long)strlen(sql)) != 0) {
+    fprintf(stderr, "Prepare loi (%u): %s\n", mysql_stmt_errno(st), mysql_stmt_error(st));
+    mysql_stmt_close(st);
+    return -1;
+}
 
 /* Bind IN */
 unsigned long len = (unsigned long)strlen(id);
 MYSQL_BIND in[2] = {0};
 in[0].buffer_type = MYSQL_TYPE_STRING; in[0].buffer = id; in[0].buffer_length = len; in[0].length = &len;
 in[1].buffer_type = MYSQL_TYPE_LONG;   in[1].buffer = &year;
-mysql_stmt_bind_param(st, in);
-mysql_stmt_execute(st);
+if (mysql_stmt_bind_param(st, in) != 0 || mysql_stmt_execute(st) != 0) {
+    fprintf(stderr, "Execute loi (%u): %s\n", mysql_stmt_errno(st), mysql_stmt_error(st));
+    mysql_stmt_close(st);
+    return -1;
+}
 
 /* Bind OUT */
 char col0[64];
@@ -190,6 +215,7 @@ while ((rc = mysql_stmt_fetch(st)) == 0 || rc == MYSQL_DATA_TRUNCATED) {
     col0[sizeof(col0) - 1] = '\0';
     printf("%s\n", null0 ? "-" : col0);
 }
+mysql_stmt_free_result(st);
 mysql_stmt_close(st);
 ```
 
@@ -222,4 +248,21 @@ buf[strcspn(buf, "\r\n")] = '\0';
 | `1064 ... near 'DELIMITER //'` | Không chạy bằng extension SQL VS Code → dùng `mysql.exe` hoặc Workbench nút tia sét |
 | `1146 Table doesn't exist` | Chưa chạy `02_DDL.sql` / `04_extra_schema.sql` hoặc sai tên `database` trong `db.cnf` |
 | `unknown type name 'my_bool'` | Đổi sang `bool` (`#include <stdbool.h>`) |
-| Thiếu `libmysql.dll` khi chạy `.exe` | Copy `libmysql.dll` vào cạnh `.exe` trong `build/` |
+| Thiếu `libmysql.dll` khi chạy `.exe` | Copy `libmysql.dll` vào cạnh `.exe` trong `build/` (hoặc chạy `Build-Windows.ps1` / `Run-Windows.ps1` với `w64devkit`) |
+
+---
+
+## 5. Checklist nộp bài (EE4253)
+
+- **Gói nộp:** Thư mục `BTL_NhomXX/` nén thành `EE4253_BTL_NhomXX.zip` (chứa đúng 1 thư mục gốc `BTL_NhomXX`).
+- **Tệp bắt buộc ở gốc `BTL_NhomXX/`:** `README.txt`, `REPORT.docx`, `slides.pptx` (tối đa **4 slide**, đồng thời nộp riêng), `team.json`, `member_work.csv`, `test_matrix.csv`, `db.cnf.example`.
+- **Thư mục bắt buộc:** `sql/` (`01`–`06` đúng tên & thứ tự; `02`/`03` nguyên trạng), `src/*.c`, `include/*.h`, `evidence/team/`, `evidence/members/MSSV/`.
+- **Tên schema đồng nhất:** `university_btl_nhomXX` trong `sql/01_create_database.sql`, `team.json`, `db.cnf.example`.
+- **Không được nộp:** `db.cnf`, mật khẩu thật, file `.exe`/`.dll`, thư mục `build/`, tệp tạm.
+- **CSV & đường dẫn:** Lưu UTF-8, phân cách dấu phẩy, không xuống dòng trong ô; dùng đường dẫn tương đối dấu `/` (vd `evidence/members/20260001/Q01_T01.png`).
+- **Đóng góp & AI:** Mỗi thành viên phụ trách **1–2 truy vấn SQL chính** + chức năng C + ca thử + minh chứng (khớp giữa `REPORT.docx`, `member_work.csv`, `test_matrix.csv`). Khai báo sử dụng AI trong `REPORT.docx`.
+- **Tự kiểm tra trước khi nén:**
+  ```powershell
+  .\04_Submission_Kit\Validate-Submission.ps1 -SubmissionPath .\BTL_NhomXX
+  ```
+  *(Sau khi `PASS`, vẫn phải tự tạo CSDL mới, chạy `01`→`06`, build & chạy thử chương trình C, rồi kiểm tra ZIP có đúng 1 thư mục gốc `BTL_NhomXX`.)*
