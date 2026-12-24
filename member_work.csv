@@ -1,0 +1,4 @@
+student_id,full_name,query_id,query_summary,sql_file,c_function,source_file,test_ids,evidence_files
+MSSV,Ho va ten,Q04,Kiem tra lop moi co trung lich khong,sql/06_test.sql,cf_check_new_section,src/conflict.c,T07;T08;T18;T19,evidence/members/MSSV/Q04_T07.png;evidence/members/MSSV/Q04_T08.png;evidence/members/MSSV/Q04_T18.png;evidence/members/MSSV/Q04_T19.png
+MSSV,Ho va ten,Q05,Liet ke cac cap lop trung lich trong ky,sql/06_test.sql,cf_list_student_conflicts,src/conflict.c,T09;T10,evidence/members/MSSV/Q05_T09.png;evidence/members/MSSV/Q05_T10.png
+MSSV,Ho va ten,Q06,Them sua xoa lop trong ke hoach schedule_plan,sql/06_test.sql,pl_add;pl_update;pl_remove,src/plan.c,T11;T12;T20,evidence/members/MSSV/Q06_T11_sau.png;evidence/members/MSSV/Q06_T12_sau.png;evidence/members/MSSV/Q06_T20_sau.png

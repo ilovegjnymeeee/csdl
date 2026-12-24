@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "group_id": "Nhom04",
+  "assignment_id": "08",
+  "assignment_title": "Lập thời khóa biểu cá nhân và cảnh báo trùng lịch",
+  "database_schema": "university_btl_nhom04",
+  "members": [
+    {
+      "student_id": "MSSV_1",
+      "full_name": "Ho va ten"
+    }
+  ]
+}

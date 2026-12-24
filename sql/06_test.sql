@@ -20,6 +20,16 @@ USE university_btl_nhom04;
 --     HOẶC mã môn chứa '105'.
 --   - Kết quả mong đợi: trả về lớp 105-1 (slot C, có đủ 3 buổi M/W/F)
 --     VÀ lớp 960-1 (slot J, KHÔNG có trong bảng time_slot nên day/giờ = NULL).
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. LEFT JOIN time_slot (không dùng INNER JOIN):
+--      49/100 section mang mã slot I..P không có trong time_slot -> INNER JOIN làm mất lớp 960-1.
+--   2. INNER JOIN course (không cần LEFT JOIN):
+--      mọi section hợp lệ đều có FK trỏ về course -> không tồn tại section mồ côi.
+--   3. Bọc ngoặc (title LIKE ... OR course_id LIKE ...) (không bỏ ngoặc):
+--      toán tử AND ưu tiên hơn OR -> nếu bỏ ngoặc sẽ lọt cả lớp '105' của kỳ/năm KHÁC!
+--   4. Dùng LIKE '%...%' (không dùng '='):
+--      hỗ trợ tìm kiếm gần đúng theo từ khóa người dùng nhập.
 -- ============================================================================
 SELECT
     s.course_id, s.sec_id, s.semester, s.year,      -- khóa chính 4 cột xác định duy nhất 1 lớp học phần
@@ -53,6 +63,17 @@ ORDER BY s.course_id ASC, s.sec_id ASC;             -- sắp xếp gọn theo m�
 --     * 242-1 (PLANNED, slot C: M/W/F 11:00-11:50) -> 3 dòng
 --     * 304-1 (PLANNED, slot H: W 10:00-12:30)     -> 1 dòng (chồng giờ với C sáng T4)
 --     * 486-1 (ENROLLED, slot K: thiếu trong time_slot) -> 1 dòng ở cuối (day = NULL)
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. UNION ALL (không dùng UNION):
+--      2 nhánh đã có nhãn source khác nhau ('ENROLLED' vs 'PLANNED') nên không trùng;
+--      dùng UNION sẽ tốn thêm bước sort/khử trùng không cần thiết.
+--   2. UNION ALL (không dùng JOIN giữa takes và schedule_plan):
+--      ta cần GỘP danh sách theo chiều dọc (thêm dòng), không phải ghép ngang 2 bảng.
+--   3. JOIN section khớp đủ 4 cột (không chỉ course_id):
+--      khóa chính của section gồm 4 cột; nếu chỉ khớp course_id sẽ nhân bản sai dòng.
+--   4. ORDER BY day IS NULL, FIELD(day, 'M','T','W','R','F') (không ORDER BY day):
+--      xếp alphabet sẽ ra F, M, R, T, W và trong MySQL giá trị NULL mặc định nhảy lên ĐẦU!
 -- ============================================================================
 -- Nhánh 1: các lớp sinh viên ĐÃ đăng ký chính thức trong bảng `takes`
 SELECT
@@ -117,6 +138,13 @@ ORDER BY
 --   - Mở rộng từ Q02: thêm cột `slot_status` để chương trình C dễ phân loại
 --     lớp vẽ lên lưới T2-T6 (`HAS_SLOT`) và lớp đưa vào mục "Chưa có giờ" (`MISSING_SLOT`).
 --   - Kết quả mong đợi: giống Q02, riêng lớp 486-1 (slot K) có `slot_status = 'MISSING_SLOT'`.
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. Kiểm tra ts.day IS NULL (không kiểm tra s.time_slot_id IS NULL):
+--      lớp 486-1 vẫn CÓ s.time_slot_id = 'K' (không NULL!), nhưng 'K' không tồn tại
+--      trong bảng time_slot nên ts.day mới là NULL.
+--   2. Đánh dấu sẵn slot_status trong SQL (không để C tự suy luận chuỗi rỗng):
+--      test SQL độc lập vẫn rõ nghĩa, giảm logic lặp lại ở phía ứng dụng C.
 -- ============================================================================
 -- Nhánh 1: lớp đã đăng ký chính thức (`takes`)
 SELECT
@@ -182,6 +210,18 @@ ORDER BY
 --   - Ca T08 (trùng C <-> H): SV '123', Fall 2009, thử thêm 304-1 (slot H).
 --     Mong đợi: báo trùng TIME_OVERLAP với cả 105-1 (slot C) và 242-1 (slot C).
 --   - Ca T07 (sạch, 0 dòng): đổi thành @cid='679', @sec='1', @sem='Spring', @yr=2010.
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. Gọi fn_slots_overlap() (không chỉ so e.time_slot_id = t.time_slot_id):
+--      so bằng sẽ BỎ SÓT cặp khác mã nhưng vẫn chồng giờ (C: M/W/F 11:00-11:50 vs H: W 10:00-12:30).
+--   2. Dùng WITH / CTE (không lồng subquery nhiều tầng):
+--      tách rõ 2 bước "lớp định thêm" và "lớp đang có", đọc và bảo trì dễ hơn nhiều.
+--   3. Dùng CROSS JOIN target_slot (không dùng INNER JOIN):
+--      target_slot chỉ có 1 dòng lớp mới, ta cần đem nó so với TẤT CẢ lớp đang có.
+--   4. Chỉ lấy status IN ('PLANNED','CONFLICT') (bỏ CANCELLED và CONFIRMED):
+--      CANCELLED đã hủy nên không được báo trùng giả; CONFIRMED đã nằm ở takes nên bỏ qua tránh trùng.
+--   5. Có WHERE NOT (e.course_id = t.course_id AND e.sec_id = t.sec_id):
+--      tránh trường hợp lớp kiểm tra tự báo trùng với chính nó nếu đã có trong schedule_plan.
 -- ============================================================================
 SET @sid = '123';    -- Mã sinh viên cần kiểm tra
 SET @cid = '304';    -- Mã môn muốn thêm (slot H: T4 10:00-12:30)
@@ -255,6 +295,14 @@ WHERE NOT (e.course_id = t.course_id AND e.sec_id = t.sec_id)
 --     Mong đợi: 3 dòng (105-1 vs 242-1 SAME_SLOT; 105-1 vs 304-1 TIME_OVERLAP;
 --     242-1 vs 304-1 TIME_OVERLAP).
 --   - Ca T10 (không trùng, 0 dòng): đổi thành @sid='123', @sem='Spring', @yr=2010.
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. Self-join bằng (a.course_id < b.course_id OR (a.course_id = b.course_id AND a.sec_id < b.sec_id))
+--      (không dùng a.course_id != b.course_id):
+--      - Nếu dùng != sẽ sinh 2 DÒNG LẶP NGƯỢC cho mỗi cặp: (105, 242) và (242, 105)!
+--      - Nếu dùng != còn BỎ SÓT 2 lớp khác sec_id nhưng CÙNG course_id (vd 105-1 vs 105-2)!
+--   2. Gom cả takes + schedule_plan (không chỉ quét riêng schedule_plan):
+--      vì lớp kế hoạch hoàn toàn có thể trùng giờ với lớp ĐÃ đăng ký chính thức trong takes.
 -- ============================================================================
 SET @sid = '46260';  -- Mã sinh viên có sẵn cả trùng mã slot lẫn chồng giờ khác slot
 SET @sem = 'Fall';
@@ -313,6 +361,17 @@ ORDER BY a.course_id, a.sec_id, b.course_id, b.sec_id;
 -- Q06: CRUD TRÊN BẢNG KẾ HOẠCH `schedule_plan`
 -- Ca thử T11 (thành công: INSERT -> UPDATE -> SELECT -> DELETE -> khôi phục).
 -- Ca thử T12 (lỗi ràng buộc 1062 / 1452 — đã comment để không làm dừng file).
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. Dùng NULLIF(ghi_chu, '') (không lưu thẳng chuỗi rỗng ''):
+--      giá trị NULL chuẩn ngữ nghĩa "không có ghi chú", dễ kiểm tra bằng IS NULL.
+--   2. Không tự UPDATE status = 'CONFIRMED' ở Q06:
+--      trạng thái CONFIRMED chỉ được phép đặt bởi transaction Q08 sau khi kiểm tra 0 cặp trùng,
+--      tránh dữ liệu schedule_plan báo CONFIRMED mà bảng takes chưa hề có dòng đó.
+--   3. Dùng INSERT IGNORE ở bước khôi phục cuối (không dùng INSERT thường):
+--      giúp chạy lại file 06_test.sql nhiều lần không bị văng lỗi 1062.
+--   4. Comment 2 câu test lỗi 1062/1452 (không chạy mặc định):
+--      để lệnh SOURCE cả file không bị ngắt giữa chừng; khi demo thì bỏ comment từng câu.
 -- ============================================================================
 -- Bước 1 (chuẩn bị): xóa trước lớp 679-1 (Spring 2010) nếu tồn tại để chạy lại không lỗi
 DELETE FROM schedule_plan
@@ -358,6 +417,19 @@ VALUES ('123', '679', '1', 'Spring', 2010, 'PLANNED', 'Test lop sach (slot D)');
 -- ============================================================================
 -- Q07: ĐỐI CHIẾU KẾ HOẠCH VỚI `takes` & THỐNG KÊ TẢI HỌC THEO NGÀY
 -- Ca thử T13 (đối chiếu 2 chiều) và T14 (GROUP BY theo thứ).
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. LEFT JOIN + UNION ALL + RIGHT JOIN ... WHERE p.student_id IS NULL (không dùng FULL OUTER JOIN):
+--      vì MySQL 8.x KHÔNG hỗ trợ cú pháp FULL OUTER JOIN trực tiếp!
+--   2. Trong CTE `u` dùng UNION (KHÔNG dùng UNION ALL):
+--      khác với Q02, ở đây ta đếm số lớp & cộng tín chỉ -> nếu 1 lớp có ở cả 2 bảng,
+--      UNION ALL sẽ cộng đúp sai số liệu!
+--   3. Dùng COUNT(DISTINCT u.course_id, u.sec_id) (không chỉ COUNT(*)):
+--      chắc chắn đếm theo lớp học phần duy nhất trong từng thứ.
+--   4. Dùng COALESCE(ts.day, 'UNDEF') (không để nguyên NULL):
+--      báo cáo gọn đẹp hơn và dùng trực tiếp được trong ORDER BY FIELD(..., 'UNDEF').
+--   5. Lưu ý nghiệp vụ: SUM(c.credits) sau JOIN time_slot là tổng tín chỉ THEO NGÀY
+--      (môn học 3 buổi M/W/F sẽ tính ở cả 3 ngày).
 -- ============================================================================
 -- Phần 1: Đối chiếu 2 chiều giữa `schedule_plan` và `takes` (mô phỏng FULL OUTER JOIN
 --         vì MySQL không có cú pháp FULL OUTER JOIN trực tiếp).
@@ -422,6 +494,20 @@ ORDER BY FIELD(thu, 'M', 'T', 'W', 'R', 'F', 'UNDEF');      -- xếp đúng T2 -
 -- Q08: TRANSACTION XÁC NHẬN KẾ HOẠCH VÀO `takes` (CHẶN TUYỆT ĐỐI NẾU TRÙNG LỊCH)
 -- Ca thử T15 (ROLLBACK): SV '123', Fall 2009 (3 lớp chờ, 3 cặp trùng -> ROLLBACK).
 -- Ca thử T16 (COMMIT):   SV '123', Spring 2010 (1 lớp chờ 679-1, 0 cặp trùng -> COMMIT).
+--
+-- [VÌ SAO LÀM NÀY MÀ KHÔNG LÀM KIA?]
+--   1. Bọc trong START TRANSACTION ... COMMIT/ROLLBACK (không để autocommit = 1):
+--      vì thao tác gồm 2 bước ghi (INSERT takes + UPDATE schedule_plan). Nếu để autocommit,
+--      bước 1 thành công mà bước 2 lỗi thì 2 bảng sẽ lệch nhau hoàn toàn!
+--   2. Dùng SELECT ... FOR UPDATE (không dùng SELECT COUNT(*) thường):
+--      khóa các dòng PLANNED trong suốt giao dịch để tránh 2 phiên cùng lúc xác nhận
+--      trùng 1 kế hoạch (race condition).
+--   3. Dùng DECLARE EXIT HANDLER FOR SQLEXCEPTION + ROLLBACK + RESIGNAL (không bỏ qua lỗi):
+--      nếu gặp lỗi bất ngờ (vd 1062 trùng PK trong takes), tự ROLLBACK sạch rồi ném lỗi ra ngoài.
+--   4. Kiểm tra v_plan = 0 OR v_conflict > 0 -> ROLLBACK ngay trước khi INSERT:
+--      ngăn tuyệt đối không cho lớp trùng lịch lọt vào bảng chính thức `takes`.
+--   5. Dọn 679-1 bằng điều kiện `AND grade IS NULL` (không DELETE bừa):
+--      chỉ dọn dòng test chưa có điểm do lần chạy trước tạo ra để chạy lại idempotent.
 -- ============================================================================
 DROP PROCEDURE IF EXISTS sp_confirm_schedule;
 
