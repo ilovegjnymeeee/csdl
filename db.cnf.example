@@ -1,8 +1,6 @@
-# Sao chep thanh db.cnf va dien mat khau MySQL that cua ban.
-# KHONG nop file db.cnf co mat khau that va KHONG day len Git.
 [client]
 host=127.0.0.1
 port=3306
 user=root
-password=THAY_BANG_MAT_KHAU_CUA_BAN
+password=
 database=university_btl_nhom04

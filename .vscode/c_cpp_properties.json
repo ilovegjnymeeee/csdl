@@ -7,7 +7,7 @@
         "${workspaceFolder}/include",
         "C:/Program Files/MySQL/MySQL Server 8.0/include"
       ],
-      "compilerPath": "D:/trinhbiendichcode/ucrt64/bin/gcc.exe",
+      "compilerPath": "C:/msys64/ucrt64/bin/gcc.exe",
       "cStandard": "c11",
       "intelliSenseMode": "windows-gcc-x64"
     }
