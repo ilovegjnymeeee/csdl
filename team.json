@@ -6,8 +6,20 @@
   "database_schema": "university_btl_nhom04",
   "members": [
     {
-      "student_id": "MSSV_1",
-      "full_name": "Ho va ten"
+      "student_id": "202513055",
+      "full_name": "Trần Quang Dũng"
+    },
+    {
+      "student_id": "202513056",
+      "full_name": "Nguyễn Minh Dương"
+    },
+    {
+      "student_id": "202513070",
+      "full_name": "Nguyễn Tiến Minh"
+    },
+    {
+      "student_id": "202513083",
+      "full_name": "Bùi Minh Vĩ"
     }
   ]
 }
